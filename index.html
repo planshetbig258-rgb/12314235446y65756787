@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>NEON GLASS CORE | VOIP & SQL</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --neon-green: #39ff14;
+            --glass: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(57, 255, 20, 0.3);
+            --bg-deep: #050a05;
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg-deep);
+            background-image: 
+                radial-gradient(circle at 50% 50%, #0a200a 0%, #050a05 100%),
+                url('https://www.transparenttextures.com/patterns/carbon-fibre.png');
+            color: #fff;
+            font-family: 'Orbitron', sans-serif;
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* --- ЭФФЕКТ СТЕКЛА (Glassmorphism) --- */
+        .glass-panel {
+            background: var(--glass);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            box-shadow: 0 0 20px rgba(57, 255, 20, 0.1), inset 0 0 10px rgba(255,255,255,0.05);
+        }
+
+        .neon-glow {
+            text-shadow: 0 0 10px var(--neon-green), 0 0 20px var(--neon-green);
+            color: var(--neon-green);
+        }
+
+        /* --- LAYOUT --- */
+        .app-shell {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            width: 100%;
+            padding: 20px;
+            gap: 20px;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            padding: 20px;
+        }
+
+        .main-chat {
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            position: relative;
+        }
+
+        /* --- CALL INTERFACE --- */
+        #call-overlay {
+            position: absolute;
+            top: 20px; right: 20px;
+            padding: 20px;
+            width: 200px;
+            text-align: center;
+            display: none;
+            z-index: 100;
+            animation: pulse-border 2s infinite;
+        }
+
+        @keyframes pulse-border {
+            0% { box-shadow: 0 0 10px var(--neon-green); }
+            50% { box-shadow: 0 0 30px var(--neon-green); }
+            100% { box-shadow: 0 0 10px var(--neon-green); }
+        }
+
+        .voice-visualizer {
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            margin-top: 10px;
+        }
+
+        .bar {
+            width: 4px;
+            height: 10px;
+            background: var(--neon-green);
+            border-radius: 2px;
+            transition: height 0.1s;
+        }
+
+        /* --- INPUTS --- */
+        input {
+            background: rgba(0,0,0,0.5);
+            border: 1px solid var(--neon-green);
+            color: var(--neon-green);
+            padding: 12px;
+            border-radius: 10px;
+            outline: none;
+            box-shadow: inset 0 0 5px var(--neon-green);
+        }
+
+        button {
+            background: transparent;
+            border: 1px solid var(--neon-green);
+            color: var(--neon-green);
+            padding: 10px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+            transition: 0.3s;
+        }
+
+        button:hover {
+            background: var(--neon-green);
+            color: black;
+            box-shadow: 0 0 20px var(--neon-green);
+        }
+
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            margin-bottom: 20px;
+            padding-right: 10px;
+        }
+
+        .msg {
+            margin-bottom: 15px;
+            padding: 10px 15px;
+            border-radius: 15px;
+            max-width: 80%;
+            border: 1px solid rgba(57, 255, 20, 0.2);
+        }
+
+        .msg.sent { align-self: flex-end; background: rgba(57, 255, 20, 0.1); border-color: var(--neon-green); margin-left: auto; }
+        .msg.received { align-self: flex-start; background: rgba(255,255,255,0.05); }
+
+    </style>
+</head>
+<body>
+
+<div class="app-shell">
+    <aside class="sidebar glass-panel">
+        <h2 class="neon-glow">SYSTEM CORE</h2>
+        <div id="my-id" style="font-size: 10px; word-break: break-all; opacity: 0.7;">Initialising...</div>
+        
+        <hr style="border: 0; border-top: 1px solid var(--glass-border); width: 100%;">
+        
+        <input type="text" id="peer-id-input" placeholder="ID УЗЛА ДЛЯ СВЯЗИ">
+        <button onclick="Core.connect()">УСТАНОВИТЬ ЛИНИЮ</button>
+        <button onclick="Core.startCall()" id="call-btn" style="border-color: #ff0055; color: #ff0055;">ГОЛОСОВОЙ ВЫЗОВ</button>
+        
+        <div id="node-status" style="margin-top: auto; font-size: 12px;">STATUS: STANDBY</div>
+    </aside>
+
+    <main class="main-chat glass-panel">
+        <div id="call-overlay" class="glass-panel">
+            <div class="neon-glow" id="call-status">ВЫЗОВ...</div>
+            <div class="voice-visualizer" id="viz">
+                <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+            </div>
+            <button onclick="Core.endCall()" style="margin-top: 10px; font-size: 10px;">ЗАВЕРШИТЬ</button>
+        </div>
+
+        <div class="messages" id="chat-box"></div>
+
+        <div style="display: flex; gap: 10px;">
+            <input type="text" id="msg-input" style="flex: 1;" placeholder="Пакет данных...">
+            <button onclick="Core.send()">SEND</button>
+        </div>
+    </main>
+</div>
+
+<audio id="remote-audio" autoplay></audio>
+
+<script>
+/**
+ * CORE LOGIC: WebRTC Voice + Messaging
+ */
+const Core = {
+    peer: null,
+    conn: null,
+    currentCall: null,
+    localStream: null,
+
+    init() {
+        this.peer = new Peer();
+        
+        this.peer.on('open', id => {
+            document.getElementById('my-id').innerText = "NODE_ID: " + id;
+            this.updateStatus("NETWORK_READY");
+        });
+
+        // Входящий чат
+        this.peer.on('connection', conn => this.setupConn(conn));
+
+        // Входящий звонок
+        this.peer.on('call', async call => {
+            if (confirm("Входящий голосовой вызов! Принять?")) {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                this.localStream = stream;
+                call.answer(stream);
+                this.setupCall(call);
+            }
+        });
+    },
+
+    setupConn(conn) {
+        this.conn = conn;
+        this.updateStatus("LINK_ESTABLISHED");
+        conn.on('data', data => this.renderMsg(data, 'received'));
+    },
+
+    connect() {
+        const id = document.getElementById('peer-id-input').value;
+        this.setupConn(this.peer.connect(id));
+    },
+
+    async startCall() {
+        const id = document.getElementById('peer-id-input').value;
+        if (!id) return alert("Введите ID");
+
+        this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const call = this.peer.call(id, this.localStream);
+        this.setupCall(call);
+    },
+
+    setupCall(call) {
+        this.currentCall = call;
+        document.getElementById('call-overlay').style.display = 'block';
+        
+        call.on('stream', remoteStream => {
+            document.getElementById('remote-audio').srcObject = remoteStream;
+            this.animateVisualizer();
+        });
+
+        call.on('close', () => this.endCall());
+    },
+
+    endCall() {
+        document.getElementById('call-overlay').style.display = 'none';
+        if (this.currentCall) this.currentCall.close();
+        if (this.localStream) this.localStream.getTracks().forEach(t => t.stop());
+    },
+
+    send() {
+        const val = document.getElementById('msg-input').value;
+        if (val && this.conn) {
+            this.conn.send(val);
+            this.renderMsg(val, 'sent');
+            document.getElementById('msg-input').value = '';
+        }
+    },
+
+    renderMsg(text, type) {
+        const box = document.getElementById('chat-box');
+        const div = document.createElement('div');
+        div.className = `msg ${type}`;
+        div.innerText = text;
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+    },
+
+    updateStatus(txt) {
+        document.getElementById('node-status').innerText = "STATUS: " + txt;
+        document.getElementById('node-status').classList.add('neon-glow');
+    },
+
+    animateVisualizer() {
+        const bars = document.querySelectorAll('.bar');
+        setInterval(() => {
+            bars.forEach(b => {
+                b.style.height = Math.random() * 30 + 5 + 'px';
+            });
+        }, 100);
+    }
+};
+
+Core.init();
+</script>
+</body>
+</html>
